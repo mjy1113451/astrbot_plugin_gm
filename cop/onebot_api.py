@@ -1131,7 +1131,21 @@ class OneBotApi:
         if not ok:
             return False
         data = res.get("data") if isinstance(res, dict) and isinstance(res.get("data"), dict) else res
-        return isinstance(data, dict) and data.get("user_id") is not None
+        if not isinstance(data, dict) or data.get("user_id") is None:
+            return False
+        # #298：部分协议端（如 SnowLuma）对非群成员也会返回成功占位对象：
+        # user_id 存在，但 nickname/card 为空、join_time=0、role 固定 member。
+        # 旧实现只看 user_id，会把所有未入群申请人误判成已入群，进而在
+        # _handle_group_join_request 里静默跳过关键词自动同意和加群通知。
+        # 这里要求至少有一个真实成员资料字段；资料缺失时按未入群处理，
+        # 宁可多发一条通知，也不能吞掉加群申请。
+        nickname = str(data.get("nickname") or "").strip()
+        card = str(data.get("card") or "").strip()
+        try:
+            join_time = int(data.get("join_time") or 0)
+        except (TypeError, ValueError):
+            join_time = 0
+        return bool(nickname or card or join_time > 0)
 
     @staticmethod
     def _extract_message_id(result) -> str:
