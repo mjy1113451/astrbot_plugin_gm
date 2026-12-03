@@ -334,6 +334,104 @@ class AuditSwitchOnlyGatesAutoActionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("加群审核通过词语", api.group_texts[-1])
 
 
+class ProtocolPlaceholderMemberTests(unittest.IsolatedAsyncioTestCase):
+    """协议端对非成员的占位响应不能被当成「已入群」。
+
+    SnowLuma 等协议端在用户不是群成员时仍返回成功对象（user_id 存在，
+    nickname/card 为空、join_time=0、role=member）。旧实现只看 user_id，
+    导致所有加群申请都被当成已入群而静默跳过：既不自动同意，也不发通知。
+    """
+
+    async def _is_member(self, result, ok=True):
+        api = object.__new__(OneBotApi)
+        api._call_action_fallback = mock.AsyncMock(return_value=(ok, result))
+        return await api._is_group_member(_Event(), "100", "777")
+
+    async def test_placeholder_response_is_not_a_member(self):
+        self.assertFalse(await self._is_member({
+            "group_id": 100,
+            "user_id": 777,
+            "nickname": "",
+            "card": "",
+            "join_time": 0,
+            "role": "member",
+        }))
+
+    async def test_real_member_nickname_is_a_member(self):
+        self.assertTrue(await self._is_member({
+            "group_id": 100,
+            "user_id": 777,
+            "nickname": "小明",
+            "card": "",
+            "join_time": 0,
+        }))
+
+    async def test_real_member_join_time_is_a_member(self):
+        self.assertTrue(await self._is_member({
+            "group_id": 100,
+            "user_id": 777,
+            "nickname": "",
+            "card": "",
+            "join_time": 1700000000,
+        }))
+
+    async def test_wrapped_success_data_is_checked(self):
+        self.assertFalse(await self._is_member({
+            "status": "ok",
+            "data": {"user_id": 777, "nickname": "", "join_time": 0},
+        }))
+        self.assertTrue(await self._is_member({
+            "status": "ok",
+            "data": {"user_id": 777, "nickname": "小明"},
+        }))
+
+    async def test_failed_or_malformed_responses_are_not_members(self):
+        self.assertFalse(await self._is_member({"wording": "查询失败"}, ok=False))
+        self.assertFalse(await self._is_member({"nickname": "小明"}))
+        self.assertFalse(await self._is_member("not-a-dict"))
+
+    async def test_placeholder_does_not_swallow_keyword_auto_approve(self):
+        store = _Store({
+            "join_approve_keywords": ["你好"],
+            "join_request_notify_in_group": True,
+        })
+        api = _Api()
+        api._call_action_fallback = mock.AsyncMock(return_value=(True, {
+            "group_id": 100,
+            "user_id": 777,
+            "nickname": "",
+            "card": "",
+            "join_time": 0,
+            "role": "member",
+        }))
+        api._is_group_member = types.MethodType(OneBotApi._is_group_member, api)
+
+        await _drain(_make_service(store, api)._handle_group_join_request(_Event(), _add_raw()))
+
+        self.assertEqual(api.handled, [("f-1", True, "命中关键词自动同意")])
+        self.assertTrue(any("加群审核通过词语" in text for text in api.group_texts))
+
+    async def test_real_member_still_skips_duplicate_notice(self):
+        # #271 行为保持：管理员直接拉入的已入群成员，不再发「新人加群」通知
+        store = _Store({
+            "join_approve_keywords": ["你好"],
+            "join_request_notify_in_group": True,
+        })
+        api = _Api()
+        api._call_action_fallback = mock.AsyncMock(return_value=(True, {
+            "group_id": 100,
+            "user_id": 777,
+            "nickname": "小明",
+            "join_time": 1700000000,
+        }))
+        api._is_group_member = types.MethodType(OneBotApi._is_group_member, api)
+
+        await _drain(_make_service(store, api)._handle_group_join_request(_Event(), _add_raw()))
+
+        self.assertEqual(api.handled, [])
+        self.assertEqual(api.group_texts, [])
+
+
 class _RecordingLogger:
     def __init__(self):
         self.records = []
