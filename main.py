@@ -101,7 +101,7 @@ def _runtime_prop(name):
     "group_admin",
     "mjy1113451",
     "QQ群群管插件 - 禁言/踢人/头衔/精华/撤回/群公告/关键词撤回/违规检测/排名",
-    "2.8.8",
+    "2.8.9",
     "https://github.com/mjy1113451/astrbot_plugin_gm"
 )
 class GroupAdminPlugin(Star):
@@ -2629,6 +2629,27 @@ class GroupAdminPlugin(Star):
                                          "链接广告检测"):
             yield r
 
+    # 加群申请引用回复处理（#57）—— 阶段4 委托 JoinReviewService（原逻辑迁至 cop/join_review.py）
+    # 必须比其它插件的同名 /同意 指令先执行：AstrBot 把「引用 bot 消息」视为唤醒指令，
+    # 人际关系类插件注册的 /同意（priority=1、block=True）会先命中并 stop_event，
+    # 本插件就永远收不到审批回复，管理员只会看到对方报「待处理列表为空」。
+    # 这里用更高优先级（2）先处理本插件【新人加群】通知的引用回复；
+    # 被引用消息不属于本插件待处理记录时静默返回，不阻断其它插件。
+    @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE, priority=2)
+    async def on_join_request_reply(self, event: AstrMessageEvent):
+        """引用【新人加群】通知回复同意/拒绝/拉黑时接管审批。"""
+        raw = self._mp._get_raw_message(event)
+        if not raw or not isinstance(raw, dict) or raw.get("post_type") != "message":
+            return
+        group_id = str(raw.get("group_id"))
+        user_id = str(raw.get("user_id"))
+        reply_id = self._mp._get_reply_id(event)
+        async for result in self._join_review._handle_group_request_reply(
+                event, raw, group_id, user_id, reply_id):
+            # 已接管的审批回复不能再让其它插件的同名指令继续处理
+            event.stop_event()
+            yield result
+
     # ===================== #254 口语化群管指令 =====================
 
     @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
@@ -2663,12 +2684,6 @@ class GroupAdminPlugin(Star):
 
         # #196：重复表情包自动撤回（全局开关 + 按群覆盖）
         await self._dup_face._dup_face_recall_check(event, raw, group_id)
-
-        # 加群申请引用回复处理（#57）—— 阶段4 委托 JoinReviewService（原逻辑迁至 cop/join_review.py）
-        reply_id = self._mp._get_reply_id(event)
-        async for _reply_result in self._join_review._handle_group_request_reply(
-                event, raw, group_id, user_id, reply_id):
-            yield _reply_result
 
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def on_group_event(self, event: AstrMessageEvent):
