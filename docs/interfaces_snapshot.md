@@ -13,7 +13,7 @@
 | 1 | `status` | 查看插件配置 | — | `status_cmd` |
 | 2 | `举报` | 举报群成员违规行为（@成员或引用其消息） | — | `report_cmd` |
 | 3 | `切换骂人检测模式` | 切换 AI 检测 / 关键词检测（按群生效） | — | `toggle_profanity_mode_cmd` |
-| 4 | `删除加群审核通过关键词` | 删除加群审核自动通过关键词（按群生效） | — | `remove_join_approve_keyword_cmd` |
+| 4 | `删除进群正词` | 删除进群正词（按群生效） | — | `remove_join_approve_keyword_cmd` |
 | 5 | `删除广告关键词` | 删除广告关键词（按群生效） | — | `remove_ad_keyword_cmd` |
 | 6 | `删除白名单用户` | 从白名单移除用户（按群生效） | — | `remove_whitelist_user_cmd` |
 | 7 | `删除自动撤回关键词` | 删除Bot发言自动撤回关键词（按群生效） | — | `remove_auto_recall_keyword_cmd` |
@@ -42,8 +42,8 @@
 | 30 | `撤回` | 撤回消息（/撤回 + 引用消息 / /撤回 @用户 N / /撤回 N） | — | `recall_cmd` |
 | 31 | `撤回自身` | 撤回机器人最近发送的消息（/撤回自身 N） | — | `recall_self_cmd` |
 | 32 | `改群头像` | 引用图片回复即可修改群头像 | `设置群头像`、`设群头像` | `set_group_avatar_cmd` |
-| 33 | `加群自动拒绝关键词` | 加群申请命中关键词自动拒绝并拉黑（添加\|删除\|查看，按群覆盖） | — | `join_reject_keywords_cmd` |
-| 34 | `查看加群审核通过关键词` | 查看加群审核自动通过关键词列表（本群） | — | `list_join_approve_keywords_cmd` |
+| 33 | `进群负词` | 加群申请命中关键词自动拒绝并拉黑（添加\|删除\|查看，按群覆盖） | — | `join_reject_keywords_cmd` |
+| 34 | `查看进群正词` | 查看进群正词列表（本群） | — | `list_join_approve_keywords_cmd` |
 | 35 | `查看广告关键词` | 查看广告关键词列表（本群） | — | `list_ad_keywords_cmd` |
 | 36 | `查看白名单` | 查看白名单用户列表（本群+全局） | — | `list_whitelist_cmd` |
 | 37 | `查看群配置` | 查看本群生效的配置覆盖（仅插件管理员） | — | `view_group_config_cmd` |
@@ -52,7 +52,7 @@
 | 40 | `查看违规统计` | 查看违规统计（默认全群；带 QQ 号查个人） | — | `view_violation_stats_cmd` |
 | 41 | `查看链接白名单` | 查看链接白名单（本群+全局） | — | `list_link_whitelist_cmd` |
 | 42 | `查看黑名单` | 查看本群黑名单 | — | `list_blacklist_cmd` |
-| 43 | `添加加群审核通过关键词` | 添加加群审核自动通过关键词（按群生效） | — | `add_join_approve_keyword_cmd` |
+| 43 | `添加进群正词` | 添加进群正词（按群生效，命中自动同意） | — | `add_join_approve_keyword_cmd` |
 | 44 | `添加广告关键词` | 添加广告关键词（按群生效） | — | `add_ad_keyword_cmd` |
 | 45 | `添加插件管理` | 旧版专项管理员名单指令已停用 | `删除插件管理`、`删除管理管理`、`添加管理管理` | `legacy_admin_list_cmd` |
 | 46 | `添加白名单用户` | 添加白名单用户（不受违规检测限制，按群生效） | — | `add_whitelist_user_cmd` |
@@ -61,7 +61,7 @@
 | 49 | `添加违禁图片` | 引用图片消息加入违禁图列表 | — | `add_banned_image_cmd` |
 | 50 | `添加链接白名单` | 添加链接白名单域名（按群生效） | — | `add_link_whitelist_cmd` |
 | 51 | `添加黑名单` | 将用户加入本群黑名单（拒绝加群申请） | — | `add_blacklist_cmd` |
-| 52 | `清用户历史` | 撤回某用户在本群的最近 N 条消息（/清用户历史 @某人 [N]） | — | `clear_user_history_cmd` |
+| 52 | `清历史` | 撤回某用户在本群的最近 N 条消息（/清历史 @某人 [N]） | — | `clear_user_history_cmd` |
 | 53 | `清除数据` | 清除本群发言计数 | — | `clear_rank_cmd` |
 | 54 | `清除群配置` | 清除群内指令写入的覆盖（仅 QQ 群管理员/群主；不删除 WebUI 模板） | — | `clear_group_config_cmd` |
 | 55 | `禁我` | 禁言发送者自己（自我禁言/自怼）。当用户说『禁我、把我禁言、禁言我、自我禁言、自怼、我想安静一会儿』等要求禁言其本人的意图时调用，任意成员均可使用；格式：/禁我 [分钟]，默认10分钟，范围1~43200（30天） | — | `mute_self_cmd` |
