@@ -505,6 +505,45 @@ class NormalizeQqListTests(unittest.TestCase):
         self.assertEqual(normalize_qq_list([]), [])
 
 
+class SendPrivateMsgTests(unittest.IsolatedAsyncioTestCase):
+    """管理员私聊必须真正经 OneBot 发出（AstrBot Context 没有 send_private_msg）。"""
+
+    def _api(self, platform_insts):
+        api = object.__new__(OneBotApi)
+        api.context = SimpleNamespace(
+            platform_manager=SimpleNamespace(platform_insts=platform_insts))
+        return api
+
+    async def test_uses_onebot_bot_call_action(self):
+        bot = SimpleNamespace(
+            call_action=mock.AsyncMock(return_value={"message_id": 9}))
+        # 无 call_action 的平台实例应被跳过
+        other = SimpleNamespace(bot=SimpleNamespace())
+        api = self._api([other, SimpleNamespace(bot=bot)])
+
+        self.assertTrue(await api._send_private_msg("111", "通知正文"))
+        bot.call_action.assert_awaited_once_with(
+            "send_private_msg", user_id=111, message="通知正文")
+
+    async def test_without_platform_returns_false_and_warns(self):
+        api = self._api([])
+        recorder = _RecordingLogger()
+        with mock.patch.object(onebot_api_mod, "logger", recorder):
+            self.assertFalse(await api._send_private_msg("111", "通知正文"))
+        self.assertTrue(any("未找到可用的 OneBot" in msg
+                            for _, msg in recorder.records))
+
+    async def test_call_action_failure_returns_false(self):
+        bot = SimpleNamespace(
+            call_action=mock.AsyncMock(side_effect=RuntimeError("boom")))
+        api = self._api([SimpleNamespace(bot=bot)])
+        recorder = _RecordingLogger()
+        with mock.patch.object(onebot_api_mod, "logger", recorder):
+            self.assertFalse(await api._send_private_msg("111", "通知正文"))
+        self.assertTrue(any("发送私聊 111 失败" in msg
+                            for _, msg in recorder.records))
+
+
 class RequestLogConfigTests(unittest.IsolatedAsyncioTestCase):
     """每次收到加群请求都要把本群生效通知配置打进日志（不用跑检查命令）。"""
 

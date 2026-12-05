@@ -3,7 +3,9 @@
 迁出自 main.py 的 OneBot API 封装方法。依赖：
 - L0 compat：MessageChain（_send）
 - L1 ConfigStore（构造注入）：get_group_setting（_notify_admins）
-- astrbot Context（构造注入）：send_private_msg / send_group_msg / get_stranger_info 等
+- astrbot Context（构造注入）：send_group_msg / get_stranger_info 等；私聊发送走
+  platform_manager 中 aiocqhttp 平台实例的 bot.call_action("send_private_msg")
+  （Context 本身并不提供 send_private_msg）
 - AstrBot 消息组件 Plain（_send_group_text 回退）
 
 依赖规则：不 import 同层模块。_recall_user_recent_msgs 属 L3，本阶段不迁移（留待阶段 3）。
@@ -1093,14 +1095,39 @@ class OneBotApi:
 
     # ---------- 消息收发辅助 ----------
 
+    def _find_onebot_bot(self):
+        """从平台管理器取出 aiocqhttp 平台实例的 CQHttp bot（拿不到返回 None）。
+
+        AstrBot 的 Context 并不提供 send_private_msg，私聊通知只能通过平台
+        实例的 bot.call_action 直调 OneBot 的 send_private_msg。
+        """
+        manager = getattr(self.context, "platform_manager", None)
+        for platform in getattr(manager, "platform_insts", None) or []:
+            bot = getattr(platform, "bot", None)
+            if bot is not None and callable(getattr(bot, "call_action", None)):
+                return bot
+        return None
+
     async def _send_private_msg(self, user_id: str, content: str):
-        """向指定QQ号发送私聊消息（通过 context）。"""
-        if hasattr(self.context, "send_private_msg"):
-            try:
-                return await self.context.send_private_msg(user_id=user_id, message=content)
-            except Exception as e:
-                logger.error(f"发送私聊失败: {e}")
-        return False
+        """向指定QQ号发送私聊消息（OneBot send_private_msg 直调）。
+
+        旧实现探测 ``context.send_private_msg``——AstrBot Context 并没有该方法，
+        探测必然失败后静默返回 False，导致加群申请/举报的管理员私聊通知全部
+        丢失（群内通知正常，只有配置的管理员收不到私聊）。这里改为从平台
+        管理器取 aiocqhttp 的 bot 直调 OneBot action。
+        """
+        bot = self._find_onebot_bot()
+        if bot is None:
+            logger.warning(
+                f"[加群通知] 未找到可用的 OneBot 平台实例，私聊 {user_id} 未发送")
+            return False
+        try:
+            await bot.call_action(
+                "send_private_msg", user_id=int(user_id), message=content)
+            return True
+        except Exception as e:
+            logger.error(f"发送私聊 {user_id} 失败: {e}")
+            return False
 
     async def _find_group_owner(self, event: AstrMessageEvent, group_id: str) -> str:
         """查找群主 QQ 号，用于 #140 举报分级路由。返回 QQ 号字符串，找不到返回空串。"""
