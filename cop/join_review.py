@@ -87,7 +87,7 @@ class JoinReviewService:
     async def _handle_group_join_request(self, event, raw: dict):
         """加群请求处理（#27 合并 group_manager）。为 async generator（yield 审批结果）。
 
-        #229：在违禁词判定之前新增「加群自动拒绝关键词」判定
+        #229：在违禁词判定之前新增「进群负词」判定
         （join_reject_keywords：本群覆盖优先、否则用全局列表）——命中即自动拒绝
         并把申请人加入本群黑名单，此后其再次申请直接命中黑名单分支。
 
@@ -252,7 +252,7 @@ class JoinReviewService:
         # 拒绝理由（#129 使用自定义拒绝理由；#159 优化提示）；#229 关键词自动拒绝复用同一理由
         reject_reason = self._store.get_group_setting(group_id, "join_reject_reason", "不满足加群条件") or "不满足加群条件"
 
-        # #229：命中「加群自动拒绝关键词」→ 自动拒绝 + 加入本群黑名单 + 通知管理员
+        # #229：命中「进群负词」→ 自动拒绝 + 加入本群黑名单 + 通知管理员
         # （列表来源：本群覆盖非空优先，否则全局 join_reject_keywords；与违禁词/自动
         #   同意关键词一致，受加群审核总开关与启用群范围 enabled 控制）
         # #283：申请人为空（邀请入群且协议端未提供被邀请人）时不做关键词自动处置，
@@ -303,7 +303,7 @@ class JoinReviewService:
                 f"[加群请求] 已拒绝 {applicant_id}（群 {group_id}）\n"
                 f"{invite_note}"
                 f"验证消息: {comment}\n"
-                f"原因: 命中加群自动拒绝关键词「{hit_keyword}」，{bl_note}",
+                f"原因: 命中进群负词「{hit_keyword}」，{bl_note}",
                 group_id=group_id,
             )
             return
@@ -351,7 +351,7 @@ class JoinReviewService:
                 f"原因: 命中关键词",
                 group_id=group_id,
             )
-            # #186：命中加群审核通过关键词后，在该群发送通知
+            # #186：命中进群正词后，在该群发送通知
             await self._api._send_group_text(
                 event, group_id,
                 f"该用户触碰到加群审核通过词语，已自动同意！",

@@ -101,7 +101,7 @@ def _runtime_prop(name):
     "group_admin",
     "mjy1113451",
     "QQ群群管插件 - 禁言/踢人/头衔/精华/撤回/群公告/关键词撤回/违规检测/排名",
-    "2.8.9",
+    "2.9.0",
     "https://github.com/mjy1113451/astrbot_plugin_gm"
 )
 class GroupAdminPlugin(Star):
@@ -370,9 +370,9 @@ class GroupAdminPlugin(Star):
         mode = "关键词检测" if cur else "AI检测"
         yield event.plain_result(f"[成功] 本群已切换为 {mode} 模式")
 
-    # ===================== 加群审核通过关键词（#186，按群维度） =====================
+    # ===================== 进群正词（#186，按群维度） =====================
 
-    @filter.command("添加加群审核通过关键词", "添加加群审核自动通过关键词（按群生效）")
+    @filter.command("添加进群正词", "添加进群正词（按群生效，命中自动同意）")
     async def add_join_approve_keyword_cmd(self, event: AstrMessageEvent, keyword: str = ""):
         if not await self._perms._moderation_require_admin_msg(event):
             return
@@ -391,9 +391,9 @@ class GroupAdminPlugin(Star):
         if not ok:
             yield event.plain_result(f"[错误] 关键词 '{keyword}' 已存在")
             return
-        yield event.plain_result(f"[成功] 已添加加群审核通过关键词 '{keyword}'（本群当前 {len(kws)} 个）")
+        yield event.plain_result(f"[成功] 已添加进群正词 '{keyword}'（本群当前 {len(kws)} 个）")
 
-    @filter.command("删除加群审核通过关键词", "删除加群审核自动通过关键词（按群生效）")
+    @filter.command("删除进群正词", "删除进群正词（按群生效）")
     async def remove_join_approve_keyword_cmd(self, event: AstrMessageEvent, keyword: str = ""):
         if not await self._perms._moderation_require_admin_msg(event):
             return
@@ -412,9 +412,9 @@ class GroupAdminPlugin(Star):
         if not ok:
             yield event.plain_result(f"[错误] 关键词 '{keyword}' 不存在（本群当前 {len(kws)} 个）")
             return
-        yield event.plain_result(f"[成功] 已删除加群审核通过关键词 '{keyword}'（本群当前 {len(kws)} 个）")
+        yield event.plain_result(f"[成功] 已删除进群正词 '{keyword}'（本群当前 {len(kws)} 个）")
 
-    @filter.command("查看加群审核通过关键词", "查看加群审核自动通过关键词列表（本群）")
+    @filter.command("查看进群正词", "查看进群正词列表（本群）")
     async def list_join_approve_keywords_cmd(self, event: AstrMessageEvent):
         if not await self._perms._moderation_require_admin_msg(event):
             return
@@ -425,14 +425,14 @@ class GroupAdminPlugin(Star):
         group_id = str(raw.get("group_id"))
         kws = self._store.get_group_setting(group_id, "join_approve_keywords", [])
         if not kws:
-            yield event.plain_result("本群当前没有设置加群审核通过关键词")
+            yield event.plain_result("本群当前没有设置进群正词")
             return
         listing = "\n".join([f"{i+1}. {kw}" for i, kw in enumerate(kws)])
-        yield event.plain_result(f"本群加群审核通过关键词（{len(kws)} 个）：\n{listing}")
+        yield event.plain_result(f"本群进群正词（{len(kws)} 个）：\n{listing}")
 
-    # ===================== 加群自动拒绝关键词（#229，全局配置 + 按群覆盖） =====================
+    # ===================== 进群负词（#229，全局配置 + 按群覆盖） =====================
 
-    @filter.command("加群自动拒绝关键词", "加群申请命中关键词自动拒绝并拉黑（添加|删除|查看，按群覆盖）")
+    @filter.command("进群负词", "加群申请命中关键词自动拒绝并拉黑（添加|删除|查看，按群覆盖）")
     async def join_reject_keywords_cmd(self, event: AstrMessageEvent, action: str = "", keyword: str = ""):
         if not await self._perms._moderation_require_admin_msg(event):
             return
@@ -444,25 +444,25 @@ class GroupAdminPlugin(Star):
         kw = (keyword or "").strip()
         if act in ("添加", "add"):
             if not kw:
-                yield event.plain_result("[错误] 用法：/加群自动拒绝关键词 添加 <关键词>")
+                yield event.plain_result("[错误] 用法：/进群负词 添加 <关键词>")
                 return
             ok, kws = self._store.mutate_group_list(group_id, "join_reject_keywords", "add", kw)
             if not ok:
                 yield event.plain_result(f"[错误] 关键词 '{kw}' 已在本群列表中（当前 {len(kws)} 个）")
                 return
             yield event.plain_result(
-                f"[成功] 已添加本群加群自动拒绝关键词 '{kw}'（当前 {len(kws)} 个）\n"
+                f"[成功] 已添加本群进群负词 '{kw}'（当前 {len(kws)} 个）\n"
                 f"命中该词的加群申请将被自动拒绝，申请人同时加入本群黑名单")
             return
         if act in ("删除", "del", "remove"):
             if not kw:
-                yield event.plain_result("[错误] 用法：/加群自动拒绝关键词 删除 <关键词>")
+                yield event.plain_result("[错误] 用法：/进群负词 删除 <关键词>")
                 return
             ok, kws = self._store.mutate_group_list(group_id, "join_reject_keywords", "remove", kw)
             if not ok:
                 yield event.plain_result(f"[错误] 关键词 '{kw}' 不在本群列表中（当前 {len(kws)} 个）")
                 return
-            yield event.plain_result(f"[成功] 已删除本群加群自动拒绝关键词 '{kw}'（当前 {len(kws)} 个）")
+            yield event.plain_result(f"[成功] 已删除本群进群负词 '{kw}'（当前 {len(kws)} 个）")
             return
         if act in ("查看", "list", ""):
             # #229：本群覆盖用运行时原始值判断（不经 get_group_setting 回退），
@@ -472,13 +472,13 @@ class GroupAdminPlugin(Star):
             global_kws = global_kws if isinstance(global_kws, list) else []
             lines = []
             if group_kws:
-                lines.append(f"本群加群自动拒绝关键词（{len(group_kws)} 个）：")
+                lines.append(f"本群进群负词（{len(group_kws)} 个）：")
                 lines.extend([f"  {i+1}. {k}" for i, k in enumerate(group_kws)])
             if global_kws:
-                lines.append(f"全局加群自动拒绝关键词（{len(global_kws)} 个）：")
+                lines.append(f"全局进群负词（{len(global_kws)} 个）：")
                 lines.extend([f"  {i+1}. {k}" for i, k in enumerate(global_kws)])
             if not lines:
-                yield event.plain_result("本群与全局均未设置加群自动拒绝关键词")
+                yield event.plain_result("本群与全局均未设置进群负词")
                 return
             effective = "本群列表" if group_kws else "全局列表"
             yield event.plain_result(
@@ -486,7 +486,7 @@ class GroupAdminPlugin(Star):
                 f"\n当前生效：{effective}（命中即自动拒绝申请，并把申请人加入本群黑名单）")
             return
         yield event.plain_result(
-            "用法：/加群自动拒绝关键词 添加 <关键词> | 删除 <关键词> | 查看")
+            "用法：/进群负词 添加 <关键词> | 删除 <关键词> | 查看")
 
     @filter.command("添加白名单用户", "添加白名单用户（不受违规检测限制，按群生效）")
     async def add_whitelist_user_cmd(self, event: AstrMessageEvent, user_id: str = ""):
@@ -1015,11 +1015,11 @@ class GroupAdminPlugin(Star):
             msg += f"\n已撤回被踢成员近期消息 {recalled_total} 条"
         yield event.plain_result(msg)
 
-    # #181: /清用户历史 已并入 /撤回 @用户 N（#110）；此处保留为向后兼容别名
-    @filter.command("清用户历史", "撤回某用户在本群的最近 N 条消息（/清用户历史 @某人 [N]）")
+    # #181: 已并入 /撤回 @用户 N（#110）；2.9.0 起指令更名为 /清历史
+    @filter.command("清历史", "撤回某用户在本群的最近 N 条消息（/清历史 @某人 [N]）")
     async def clear_user_history_cmd(self, event: AstrMessageEvent, target: str = ""):
         """手动撤回某用户在群内的最近 N 条消息（#145，对齐 zcj-ui/astrbot_plugin_group_guardian）。
-        不踢人，仅撤回。已并入 /撤回 @用户 N（#181），保留旧命令作为兼容别名。"""
+        不踢人，仅撤回。已并入 /撤回 @用户 N（#181），2.9.0 起指令名为 /清历史。"""
         raw = self._mp._get_raw_message(event)
         if not raw or not raw.get("group_id"):
             yield event.plain_result("此指令只能在群聊中使用")
@@ -1031,7 +1031,7 @@ class GroupAdminPlugin(Star):
             return
         qq_list = self._mp._extract_at_qqs(raw) or _parse_qq_list(target)
         if not qq_list:
-            yield event.plain_result("请通过 @某人 或QQ号指定目标，例如：/清用户历史 @某人 20")
+            yield event.plain_result("请通过 @某人 或QQ号指定目标，例如：/清历史 @某人 20")
             return
         tail_nums = re.findall(r"\d+", target or "")
         count = int(tail_nums[-1]) if tail_nums else 10

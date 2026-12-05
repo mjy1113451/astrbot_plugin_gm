@@ -273,6 +273,23 @@ class PluginAdminCommandTests(unittest.IsolatedAsyncioTestCase):
                     commands[method],
                 )
 
+    def test_join_keyword_and_history_commands_use_new_names(self):
+        """改名回归：正/负词与清历史使用新指令名，旧名不再注册。"""
+        names = set(self.module._GM_COMMAND_NAMES)
+        for new_name in (
+            "添加进群正词", "删除进群正词", "查看进群正词",
+            "进群负词", "清历史",
+        ):
+            with self.subTest(new=new_name):
+                self.assertIn(new_name, names)
+        for old_name in (
+            "加群自动拒绝关键词",
+            "添加加群审核通过关键词", "删除加群审核通过关键词", "查看加群审核通过关键词",
+            "清用户历史",
+        ):
+            with self.subTest(old=old_name):
+                self.assertNotIn(old_name, names)
+
     async def test_unified_admin_can_change_nickname_only_in_their_group(self):
         p = self.plugin
         p._store.set_group_override("12345", "plugin_admins", ["67890"])
