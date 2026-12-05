@@ -332,12 +332,15 @@ class JoinReviewService:
 
         # 命中关键词：同意 + 通知管理员 + 群内通知（#186）
         # #283：申请人为空时不自动同意（被邀请人未知，无法核对黑名单）
-        if applicant_id and audit_enabled and enabled and join_approve_keywords \
-                and any(kw in comment for kw in join_approve_keywords):
+        approved_keyword = next(
+            (kw for kw in join_approve_keywords if kw in comment), None)
+        if applicant_id and audit_enabled and enabled and approved_keyword is not None:
             handled = await self._api._handle_group_request(
                 event, flag, True, "命中关键词自动同意", sub_type=sub_type)
+            approved_text = (
+                f"已同意 {applicant_id} 的加群申请（命中关键词：{approved_keyword}）")
             yield event.plain_result(
-                f"已同意 {applicant_id} 的加群申请（命中关键词）" if handled else
+                approved_text if handled else
                 f"同意 {applicant_id} 的加群申请失败（协议端拒绝或接口不可用，详见日志）")
             if not handled:
                 return
@@ -348,14 +351,11 @@ class JoinReviewService:
                 f"[加群请求] 已同意 {applicant_id}（群 {group_id}）\n"
                 f"{invite_note}"
                 f"验证消息: {comment}\n"
-                f"原因: 命中关键词",
+                f"原因: 命中关键词：{approved_keyword}",
                 group_id=group_id,
             )
             # #186：命中进群正词后，在该群发送通知
-            await self._api._send_group_text(
-                event, group_id,
-                f"该用户触碰到加群审核通过词语，已自动同意！",
-            )
+            await self._api._send_group_text(event, group_id, approved_text)
             return
 
         # 群内提醒（#57）：发送申请消息到对应群聊，等待管理员引用回复同意/拒绝

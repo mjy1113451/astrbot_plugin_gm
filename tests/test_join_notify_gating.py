@@ -291,7 +291,7 @@ class AuditSwitchOnlyGatesAutoActionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(api.group_texts), 1)
         self.assertIn("【新人加群】通知", api.group_texts[0])
         for text in api.group_texts:
-            self.assertNotIn("加群审核通过词语", text)
+            self.assertNotIn("命中关键词：", text)
 
     async def test_audit_off_skips_keyword_auto_reject(self):
         store = _Store({
@@ -331,7 +331,7 @@ class AuditSwitchOnlyGatesAutoActionsTests(unittest.IsolatedAsyncioTestCase):
         await _drain(_make_service(store, api)._handle_group_join_request(_Event(), _add_raw()))
 
         self.assertEqual(api.handled, [("f-1", True, "命中关键词自动同意")])
-        self.assertIn("加群审核通过词语", api.group_texts[-1])
+        self.assertEqual(api.group_texts[-1], "已同意 777 的加群申请（命中关键词：你好）")
 
 
 class ProtocolPlaceholderMemberTests(unittest.IsolatedAsyncioTestCase):
@@ -409,7 +409,9 @@ class ProtocolPlaceholderMemberTests(unittest.IsolatedAsyncioTestCase):
         await _drain(_make_service(store, api)._handle_group_join_request(_Event(), _add_raw()))
 
         self.assertEqual(api.handled, [("f-1", True, "命中关键词自动同意")])
-        self.assertTrue(any("加群审核通过词语" in text for text in api.group_texts))
+        self.assertTrue(any(
+            text == "已同意 777 的加群申请（命中关键词：你好）"
+            for text in api.group_texts))
 
     async def test_real_member_still_skips_duplicate_notice(self):
         # #271 行为保持：管理员直接拉入的已入群成员，不再发「新人加群」通知
