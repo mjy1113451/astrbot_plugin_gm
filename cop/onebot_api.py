@@ -217,7 +217,12 @@ class OneBotApi:
         多为 null，即 None），失败时抛 ActionFailed（e.result 含 retcode/wording）；
         而 _execute_action 会吞掉异常并返回 None，失败与成功无法区分。这里直调
         bot.call_action 把失败响应收进字典；无 bot 直调通路时回退 _execute_action，
-        此时返回 None 视为无可用调用通路。"""
+        此时返回 None 视为无可用调用通路。
+
+        直调返回 None 表示"调用成功且 data 为 null"（如 add_group_tag 一类
+        set 型 action），必须补成显式成功响应：否则下游会把 None 当成
+        "无可用调用通路"，把协议端明明支持的接口误报成"当前实现不支持此 API"。
+        """
         # 参数转换：group_id / user_id / message_id 转为 int（OneBot 要求）
         for k in ("group_id", "user_id", "message_id"):
             if k in params and isinstance(params[k], str) and params[k].isdigit():
@@ -227,7 +232,12 @@ class OneBotApi:
         call = getattr(bot, "call_action", None)
         if callable(call):
             try:
-                return await call(action, **params)
+                result = await call(action, **params)
+                if result is None:
+                    # call_action 没有抛异常即代表协议端已接受该 action；
+                    # set 型 action 的 data 为 null，补成显式成功，避免被误判为无通路
+                    return {"status": "ok", "retcode": 0, "data": None}
+                return result
             except Exception as e:
                 result = getattr(e, "result", None)
                 if isinstance(result, dict):
