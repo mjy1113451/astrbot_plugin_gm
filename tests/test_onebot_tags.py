@@ -516,6 +516,48 @@ class AddGroupTagOverwriteVerifyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, ["add_group_tag"])
 
 
+class AddGroupTagNullDataSuccessTests(unittest.IsolatedAsyncioTestCase):
+    """add_group_tag 成功时 data 为 null（aiocqhttp 直调返回 None）不能被当成无通路。
+
+    协议端支持该 action 但没有 get_group_tags 读接口时，旧实现把 None 当成
+    "无可用调用通路"，对外误报"当前 OneBot 实现可能不支持此 API"。
+    """
+
+    class _FakeBot:
+        def __init__(self, result=None):
+            self.result = result
+            self.calls = []
+
+        async def call_action(self, action, **params):
+            self.calls.append((action, params))
+            return self.result
+
+    class _FakeEvent:
+        def __init__(self, bot):
+            self.bot = bot
+
+    async def test_null_data_from_direct_call_is_explicit_success(self):
+        api = OneBotApi.__new__(OneBotApi)
+        event = self._FakeEvent(self._FakeBot(None))
+        result = await api._call_onebot_raw(event, "add_group_tag", group_id="100", tag="标签A")
+        self.assertEqual(result, {"status": "ok", "retcode": 0, "data": None})
+
+    async def test_add_tag_with_null_data_and_no_read_api_succeeds(self):
+        api = OneBotApi.__new__(OneBotApi)
+        bot = self._FakeBot(None)
+        event = self._FakeEvent(bot)
+
+        async def fake_get_tags(_event, _group_id):
+            # 协议端没有 get_group_tags：读接口不可用
+            return None
+
+        api._get_group_tags = fake_get_tags
+        ok, _result, warn = await api._add_group_tag(event, "100", "标签A")
+        self.assertTrue(ok)
+        self.assertEqual(warn, "")
+        self.assertEqual([c[0] for c in bot.calls], ["add_group_tag"])
+
+
 class JoinRequestCollectionTests(unittest.TestCase):
     """申请查询结果解析（PR #289 审查：misleading-diagnostic-output）。"""
 
