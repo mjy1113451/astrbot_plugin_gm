@@ -35,6 +35,42 @@ def normalize_qq_list(values) -> list:
     return result
 
 
+# ---------- 群成员角色（OneBot v11 group member role）----------
+# 各家协议端对 sender.role 的取值并不统一：标准实现给 owner/admin/member，
+# 部分实现给 administrator/creator，部分实现把整数权限写进来。权限判定与
+# 「管理员豁免」原来都写成 `role in {"admin", "owner"}`，遇到 administrator
+# 会漏判真正管理员，遇到脏值又无法区分「未知」和「普通成员」。统一收敛到
+# 这个规范化函数，调用方只认它给出的 owner/admin/member 三态。
+_GROUP_ROLE_ALIASES = {
+    "owner": "owner",
+    "creator": "owner",
+    "group_owner": "owner",
+    "群主": "owner",
+    "admin": "admin",
+    "administrator": "admin",
+    "group_admin": "admin",
+    "set_admin": "admin",
+    "管理": "admin",
+    "管理员": "admin",
+    "member": "member",
+    "normal": "member",
+    "普通成员": "member",
+}
+_GROUP_ROLE_INT_ALIASES = {2: "owner", 1: "admin", 0: "member"}
+
+
+def normalize_group_role(value) -> str:
+    """把群成员 role 规范化为 owner / admin / member；无法识别时返回空串。"""
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return _GROUP_ROLE_INT_ALIASES.get(value, "")
+    text = str(value or "").strip().lower()
+    if not text:
+        return ""
+    return _GROUP_ROLE_ALIASES.get(text, "")
+
+
 def _cn_number_to_int(s: str):
     """把中文数字（支持 两/廿/十/十五/一百二十三）转为整数，失败返回 None。"""
     if not s:
