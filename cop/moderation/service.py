@@ -147,6 +147,7 @@ class ModerationService:
     ) -> bool:
         """处理一条违规：撤回 + 按配置时长禁言 + 计数 + 通知。"""
         ok_any = False
+        recalled = False
         # 1. 撤回
         if message_id:
             recalled = await self._api._recall_message(event, str(message_id))
@@ -158,6 +159,12 @@ class ModerationService:
             ok_any = True
             # 复用现有的 mute_kick_threshold 计数
             await self._stats._record_mute_and_maybe_kick(event, group_id, user_id, "moderation")
+        else:
+            logger.warning(
+                f"[违规检测] 群 {group_id} 用户 {user_id} 禁言失败"
+                f"（类型={kind}，时长={duration} 秒，撤回={'成功' if recalled else '失败'}），"
+                f"请确认 bot 是否为群管理员且目标不是群主/管理员"
+            )
         # 3. 计数
         self._stats._record_violation(group_id, user_id, kind)
         # 4. 通知

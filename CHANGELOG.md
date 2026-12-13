@@ -1,3 +1,5 @@
+2.9.4 修复文字刷屏达到阈值后完全无响应：群消息监听改为 `priority=10` 注册，先于聊天/人际关系类插件获取文本消息，避免文本消息被其它插件 `stop_event` 后本插件的刷屏/违规检测完全收不到（表情包/图片消息不受影响，表现为「文字刷屏没反应、重复表情包却能撤回」）；带唤醒前缀的指令消息与本插件指令跳过违规检测，避免指令被误判刷屏；刷屏开关/阈值/时间窗口改为容错解析（`"false"`/`"0"` 等字符串、非法值回退默认并输出 warning），命中阈值时输出 info 日志，禁言失败时输出 warning 并带上撤回结果便于定位权限问题；新增 tests/test_spam_detection.py 覆盖阈值触发、字符串开关、按群覆盖与监听优先级。
+
 2.9.3 修复添加群标签误报「当前 OneBot 实现可能不支持此 API（add_group_tag 无可用调用通路）」：协议端对该 action 返回成功且 data 为 null 时，aiocqhttp 的 `bot.call_action` 直调结果是 `None`，`_call_onebot_raw` 原样返回后被 `_add_group_tag` 当成「无可用调用通路」，导致协议端明明支持 add_group_tag 也被误判为不支持；现直调成功返回 `None` 时补成显式成功响应（status=ok/retcode=0），读接口不可用时按 action 成功回执「已添加群标签」并记 warning；新增 tests/test_onebot_tags.py 两个回归用例（直调 None 归一化为显式成功、无读接口时添加成功）。
 
 2.9.2 修复加群申请未命中关键词时不通知插件管理员：`_send_private_msg` 旧实现探测 `context.send_private_msg`，而 AstrBot Context 并不提供该方法，探测必然失败后静默返回 False，导致加群申请/举报的管理员私聊通知全部丢失（群内提醒正常，只有配置的管理员收不到私聊）。现改为从 `platform_manager` 取 aiocqhttp 平台实例的 bot，直调 OneBot `send_private_msg`；找不到平台或发送失败时落日志。新增 3 个回归用例覆盖 bot 直调、无平台、发送异常三种情况。
