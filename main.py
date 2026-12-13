@@ -101,7 +101,7 @@ def _runtime_prop(name):
     "group_admin",
     "mjy1113451",
     "QQ群群管插件 - 禁言/踢人/头衔/精华/撤回/群公告/关键词撤回/违规检测/排名",
-    "2.9.3",
+    "2.9.4",
     "https://github.com/mjy1113451/astrbot_plugin_gm"
 )
 class GroupAdminPlugin(Star):
@@ -2652,7 +2652,10 @@ class GroupAdminPlugin(Star):
 
     # ===================== #254 口语化群管指令 =====================
 
-    @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE)
+    # 群消息监听必须尽早拿到文本消息：其它插件（聊天/人际关系类）常在默认优先级
+    # 处理文本后 stop_event，导致本插件的刷屏/违规检测完全收不到消息（表情包/图片
+    # 消息不受影响，表现为“文字刷屏没反应、重复表情包却会撤回”）。
+    @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE, priority=10)
     async def on_group_message(self, event: AstrMessageEvent):
         """监听群消息：发言计数 + 违规检测。"""
         raw = self._mp._get_raw_message(event)
@@ -2680,7 +2683,13 @@ class GroupAdminPlugin(Star):
         self._history._record_message_to_history(group_id, raw)
 
         # 群违规检测（合并自参考插件，#19 + 图片/刷屏/骂人/广告/链接/群号推广）
-        await self._moderation._moderation_dispatch(event, raw, group_id, user_id)
+        # 提升优先级后会先于其它插件的指令解析执行：跳过带唤醒前缀的指令消息
+        # 和本插件指令，避免管理员/用户连续发指令被误判为刷屏或广告。
+        msg_text = self._mp._extract_text(raw)
+        is_command_msg = bool(event.get_extra("_consumed_wake_prefix")) \
+            or self._mp._is_plugin_command(msg_text)
+        if not is_command_msg:
+            await self._moderation._moderation_dispatch(event, raw, group_id, user_id)
 
         # #196：重复表情包自动撤回（全局开关 + 按群覆盖）
         await self._dup_face._dup_face_recall_check(event, raw, group_id)

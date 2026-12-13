@@ -76,25 +76,59 @@ class TextModeration:
         #260：新增 `spam_exclude_pure_media`（默认关）——开启后，纯图片/表情包
         （无可见文本的媒体消息）不计入刷屏窗口，避免「只发表情包被误判刷屏」。
         """
+        raw_threshold = self._store.get_group_setting(group_id, "spam_threshold", 5)
+        raw_window = self._store.get_group_setting(group_id, "spam_time_window", 10)
         try:
-            threshold = int(self._store.get_group_setting(group_id, "spam_threshold", 5) or 5)
-            window = int(self._store.get_group_setting(group_id, "spam_time_window", 10) or 10)
+            threshold = int(raw_threshold or 5)
+            window = int(raw_window or 10)
         except (TypeError, ValueError):
+            logger.warning(
+                f"[群管插件] 刷屏配置无法解析：spam_threshold={raw_threshold!r}, "
+                f"spam_time_window={raw_window!r}，本次跳过刷屏检测"
+            )
             return False
-        if not self._store.get_group_setting(group_id, "spam_check_enabled", True):
+        if not self._config_flag(self._store.get_group_setting(group_id, "spam_check_enabled", True)):
             return False
         if threshold <= 0 or window <= 0:
+            logger.warning(
+                f"[群管插件] 刷屏阈值/时间窗口非正数：spam_threshold={threshold}, "
+                f"spam_time_window={window}，本次跳过刷屏检测"
+            )
             return False
         # #260：可选排除纯媒体消息（无文本且含图片/表情包）
         if not has_text and has_media \
-                and self._store.get_group_setting(group_id, "spam_exclude_pure_media", False):
+                and self._config_flag(
+                    self._store.get_group_setting(group_id, "spam_exclude_pure_media", False), False):
             return False
         now = time.time()
         key = f"{group_id}_{user_id}"
         records = self._runtime.spam_records[key]
         records[:] = [t for t in records if now - t < window]
         records.append(now)
-        return len(records) >= threshold
+        hit = len(records) >= threshold
+        if hit:
+            logger.info(
+                f"[群管插件] 群 {group_id} 用户 {user_id} 触发刷屏检测："
+                f"{len(records)} 条/{window} 秒（阈值 {threshold}）"
+            )
+        return hit
+
+    @staticmethod
+    def _config_flag(value, default: bool = True) -> bool:
+        """把 WebUI/JSON 中可能出现的字符串/数字开关统一成布尔值。"""
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return value != 0
+        if isinstance(value, str):
+            s = value.strip().lower()
+            if s in ("1", "true", "yes", "on"):
+                return True
+            if s in ("0", "false", "no", "off", ""):
+                return False
+        return default
 
     # ===================== 骂人检测 =====================
 
