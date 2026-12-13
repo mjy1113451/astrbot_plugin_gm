@@ -1874,7 +1874,7 @@
     "admin_bypass": {
         "description": "管理员豁免检测",
         "type": "bool",
-        "hint": "管理员/群主发送的消息跳过违规检测。群内指令：/开关管理员豁免 on|off。",
+        "hint": "管理员/群主发送的消息跳过违规检测。判定以 get_group_member_info 返回的实时角色为准，消息里的 sender.role 仅作快路径（协议端写错时不再误豁免普通群员）。群内指令：/开关管理员豁免 on|off。",
         "default": true
     },
     "admin_bypass_group_overrides": {

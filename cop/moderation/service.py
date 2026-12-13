@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING
 
 from astrbot.api import logger
 
+from ..text_utils import normalize_group_role
+
 if TYPE_CHECKING:
     from ..config_store import ConfigStore
     from ..message_parse import MessageParser
@@ -43,6 +45,13 @@ class ModerationService:
     # 跳检原因/链路自检日志的节流间隔（秒）：多群高频消息下避免刷屏，
     # 同一群同一原因在间隔内只输出一次。
     _LOG_INTERVAL = 1800
+
+    # 群成员角色校验结果的缓存时长（秒）。刷屏往往集中在几十秒内，
+    # 逐条调用 get_group_member_info 会打满协议端；确认过的角色按此 TTL 复用。
+    _ROLE_CACHE_TTL = 300
+
+    # 角色缓存上限：超出后整体清空（多群长期运行不至于无限增长）。
+    _ROLE_CACHE_MAX = 4096
 
     def __init__(
         self,
@@ -70,6 +79,10 @@ class ModerationService:
         # 链路自检 / 跳检原因日志的上次输出时间戳
         self._pipeline_log_at: dict = {}
         self._skip_log_at: dict = {}
+        # 群成员角色校验：{(group_id, user_id): (role, 校验时间戳)}
+        self._role_cache: dict = {}
+        # 角色不一致 / 无法校验的日志节流
+        self._role_log_at: dict = {}
 
     # ===================== 链路自检日志（排障用） =====================
 
@@ -150,11 +163,78 @@ class ModerationService:
         whitelist = self._store.get_group_setting(group_id, "whitelist_users", []) or []
         return str(user_id) in [str(x) for x in whitelist]
 
-    def _moderation_admin_bypass(self, group_id: str, raw: dict) -> bool:
+    def _log_role_event(self, group_id: str, key: str, message: str,
+                        level: str = "info") -> None:
+        """角色校验相关日志按「群 + 原因」节流，避免每群每成员都打一行。"""
+        now = time.time()
+        cache_key = (str(group_id), key)
+        if now - self._role_log_at.get(cache_key, 0) < self._LOG_INTERVAL:
+            return
+        self._role_log_at[cache_key] = now
+        getattr(logger, level)(message)
+
+    async def _verified_group_role(self, event, group_id: str, user_id: str) -> str:
+        """用群成员信息接口确认发送者在本群的真实角色；无法确认时返回空串。"""
+        gid, uid = str(group_id or ""), str(user_id or "")
+        if not gid or not uid:
+            return ""
+        now = time.time()
+        cached = self._role_cache.get((gid, uid))
+        if cached and now - cached[1] < self._ROLE_CACHE_TTL:
+            return cached[0]
+        if self._api is None:
+            return ""
+        try:
+            role = await self._api._get_group_member_role(event, gid, uid)
+        except Exception as e:
+            logger.warning(f"[违规检测] 查询群 {gid} 成员 {uid} 角色异常：{e}")
+            return ""
+        if role:
+            if len(self._role_cache) >= self._ROLE_CACHE_MAX:
+                self._role_cache.clear()
+            self._role_cache[(gid, uid)] = (role, now)
+        return role or ""
+
+    async def _moderation_admin_bypass(self, event, group_id: str, raw: dict) -> bool:
+        """管理员/群主豁免：以群成员信息接口的实时角色为权威。
+
+        旧实现直接读消息事件里的 `sender.role`，而该字段由协议端填写。部分
+        实现/中间层会把它写错（把 bot 自身角色、成员资料缓存或上一条事件的
+        role 带过来），普通群员被判成 admin/owner 后整条检测链被静默跳过 ——
+        日志还写着「命中管理员豁免」，看起来像在处理，实际什么都没做。
+
+        现在只在消息声称自己是 admin/owner 时才向 get_group_member_info 复核：
+        - 接口确认 admin/owner → 照旧豁免；
+        - 接口确认 member → 不豁免，按普通成员检测（本次修复的行为变更）；
+        - 接口无通路/查询失败 → 保持旧行为豁免，避免误罚管理员，并落 warning。
+        普通群员（消息 role=member）不会产生任何额外接口调用。
+        """
         if not self._admin_bypass_enabled(group_id):
             return False
-        role = raw.get("sender", {}).get("role", "") if isinstance(raw, dict) else ""
-        return role in {"admin", "owner"}
+        sender = raw.get("sender") if isinstance(raw, dict) else None
+        claimed = normalize_group_role(sender.get("role")) \
+            if isinstance(sender, dict) else ""
+        if claimed not in {"admin", "owner"}:
+            return False
+        user_id = str(raw.get("user_id") or "")
+        verified = await self._verified_group_role(event, group_id, user_id)
+        if not verified:
+            self._log_role_event(
+                group_id, f"unverified:{user_id}",
+                f"[违规检测] 群 {group_id} 用户 {user_id} 消息角色={claimed}，"
+                f"但无法通过 get_group_member_info 复核（协议端不支持或查询失败），"
+                f"本次仍按管理员豁免；若该用户其实是普通成员，请检查协议端成员信息接口",
+                level="warning",
+            )
+            return True
+        if verified != claimed:
+            suffix = "（按普通成员检测，不再豁免）" if verified == "member" else ""
+            self._log_role_event(
+                group_id, f"mismatch:{user_id}",
+                f"[违规检测] 群 {group_id} 用户 {user_id} 消息里的角色={claimed}，"
+                f"成员信息接口返回={verified}，以接口结果为准{suffix}",
+            )
+        return verified in {"admin", "owner"}
 
     def _moderation_ban_duration(self, group_id: str, kind: str, severity: str = "") -> int:
         """按违规类型读取对应禁言时长（秒）。
@@ -253,7 +333,7 @@ class ModerationService:
         if self._is_user_whitelisted(group_id, user_id):
             self._log_skip(group_id, f"用户 {user_id} 在违规检测白名单中")
             return False
-        if self._moderation_admin_bypass(group_id, raw):
+        if await self._moderation_admin_bypass(event, group_id, raw):
             # #199：管理员/群主豁免为默认行为；记录日志便于排查"未撤回"工单
             self._log_skip(group_id, f"用户 {user_id} 是群主/管理员，命中管理员豁免")
             logger.debug(f"[违规检测] 群 {group_id} 用户 {user_id} 命中管理员豁免，跳过检测")

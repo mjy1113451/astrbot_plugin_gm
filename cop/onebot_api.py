@@ -22,6 +22,7 @@ from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import Plain
 
 from .compat import MessageChain
+from .text_utils import normalize_group_role
 
 if TYPE_CHECKING:
     from .config_store import ConfigStore
@@ -280,6 +281,34 @@ class OneBotApi:
             if isinstance(data, list):
                 return [m for m in data if isinstance(m, dict)]
         return None
+
+    async def _get_group_member_role(self, event, group_id, user_id) -> str:
+        """查询群成员的真实角色：owner / admin / member，无法确认时返回空串。
+
+        消息事件里的 sender.role 由协议端填写，部分实现/中间层会写错（把 bot
+        自身角色、成员资料缓存或上一条事件的 role 带过来）。一旦普通群员被判成
+        管理员，「管理员豁免」会让他的刷屏/违规全部跳过，表现为「这个群怎么刷
+        都不处理、日志还写着命中管理员豁免」。所以豁免判定以
+        get_group_member_info 的实时结果为权威，消息里的 role 只作快路径。
+        """
+        if not group_id or not user_id:
+            return ""
+        try:
+            res = await self._execute_action(
+                event, "get_group_member_info",
+                group_id=str(group_id), user_id=str(user_id),
+                return_raw=True, no_cache=True)
+        except Exception as e:
+            logger.warning(f"[群成员信息] 查询失败 group={group_id} "
+                           f"user={user_id}: {_sanitize_log_text(e)}")
+            return ""
+        # 不同实现返回 {data: {...}} 或直接返回成员对象
+        data = res.get("data") if isinstance(res, dict) else None
+        if not isinstance(data, dict):
+            data = res if isinstance(res, dict) else None
+        if not isinstance(data, dict):
+            return ""
+        return normalize_group_role(data.get("role"))
 
     @staticmethod
     def _member_mute_remaining(m: dict) -> int:

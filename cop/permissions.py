@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 
 from astrbot.api import logger
 
+from .text_utils import normalize_group_role
+
 if TYPE_CHECKING:
     from .config_store import ConfigStore
     from .message_parse import MessageParser
@@ -114,19 +116,29 @@ class PermissionService:
         logger.debug("[撤回] bot 主人引用撤回：无法确认被引用消息发送者，交由协议端校验")
         return True
 
+    @staticmethod
+    def _sender_group_role(raw) -> str:
+        """发送者在本群的 role：owner / admin / member，未知返回空串。
+
+        只读消息事件里的 sender.role。这一字段由协议端填写，不能当成权威
+        结论（见 ModerationService._moderation_admin_bypass 的实时校验）。
+        """
+        sender = raw.get("sender") if isinstance(raw, dict) else None
+        if not isinstance(sender, dict):
+            return ""
+        return normalize_group_role(sender.get("role"))
+
     def _is_group_owner(self, raw: dict) -> bool:
-        role = raw.get("sender", {}).get("role", "")
-        return role == "owner"
+        return self._sender_group_role(raw) == "owner"
 
     def _is_group_admin(self, raw: dict) -> bool:
-        role = raw.get("sender", {}).get("role", "")
-        return role in {"admin", "owner"}
+        return self._sender_group_role(raw) in {"admin", "owner"}
 
     def _is_group_admin_or_owner(self, raw: dict) -> bool:
-        return self._is_group_admin(raw) or self._is_group_owner(raw)
+        return self._is_group_admin(raw)
 
     def _is_sender_group_admin_only(self, raw: dict) -> bool:
-        return raw.get("sender", {}).get("role", "") == "admin"
+        return self._sender_group_role(raw) == "admin"
 
     def _sender_has_special_title(self, raw: dict) -> bool:
         sender = raw.get("sender", {}) if isinstance(raw, dict) else {}

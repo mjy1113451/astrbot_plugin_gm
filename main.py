@@ -27,6 +27,7 @@ try:
         _parse_qq_list,
         _parse_duration_minutes,
         _format_minutes,
+        normalize_group_role,
     )
     from .cop.json_store import JsonStore
     from .cop.config_store import ConfigStore
@@ -58,6 +59,7 @@ except ImportError:  # 兜底：插件目录本身在 sys.path 上时的绝对�
         _parse_qq_list,
         _parse_duration_minutes,
         _format_minutes,
+        normalize_group_role,
     )
     from cop.json_store import JsonStore
     from cop.config_store import ConfigStore
@@ -112,7 +114,7 @@ def _runtime_prop(name):
     "group_admin",
     "mjy1113451",
     "QQ群群管插件 - 禁言/踢人/头衔/精华/撤回/群公告/关键词撤回/违规检测/排名",
-    "2.9.5",
+    "2.9.6",
     "https://github.com/mjy1113451/astrbot_plugin_gm"
 )
 class GroupAdminPlugin(Star):
@@ -1112,7 +1114,7 @@ class GroupAdminPlugin(Star):
             if not uid or uid == self_id:
                 continue
             # 群主与管理员不参与清理
-            if m.get("role", "") in ("owner", "admin"):
+            if normalize_group_role(m.get("role")) in ("owner", "admin"):
                 continue
             if uid in whitelist:
                 continue
@@ -1594,8 +1596,7 @@ class GroupAdminPlugin(Star):
             yield event.plain_result("请 @要举报的成员，或引用（回复）其消息后再发送 举报")
             return
         # #140: 群主豁免 — 群主不触发举报
-        reporter_role = raw.get("sender", {}).get("role", "")
-        if reporter_role == "owner":
+        if self._perms._is_group_owner(raw):
             yield event.plain_result("群主无需举报")
             return
         reply_id = self._mp._get_reply_id(event)
@@ -1617,7 +1618,7 @@ class GroupAdminPlugin(Star):
                                           return_raw=True, no_cache=True)
         data = (info.get("data") or info) if isinstance(info, dict) else None
         if isinstance(data, dict):
-            target_role = data.get("role", "")
+            target_role = normalize_group_role(data.get("role"))
         report_text = (f"[举报] 群 {group_id}\n"
                        f"举报人: {reporter_id}\n"
                        f"被举报: {target_qq}\n"
