@@ -20,6 +20,7 @@ stats 不反向依赖 moderation，保证无环。
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 from astrbot.api import logger
@@ -38,6 +39,10 @@ if TYPE_CHECKING:
 
 class ModerationService:
     """群违规检测核心业务域服务。"""
+
+    # 跳检原因/链路自检日志的节流间隔（秒）：多群高频消息下避免刷屏，
+    # 同一群同一原因在间隔内只输出一次。
+    _LOG_INTERVAL = 1800
 
     def __init__(
         self,
@@ -62,6 +67,64 @@ class ModerationService:
         self._text = text_moderation
         self._image = image_moderation
         self._voice = voice_moderation
+        # 链路自检 / 跳检原因日志的上次输出时间戳
+        self._pipeline_log_at: dict = {}
+        self._skip_log_at: dict = {}
+
+    # ===================== 链路自检日志（排障用） =====================
+
+    def _log_group_pipeline(self, group_id: str) -> None:
+        """每个群定期输出一次本群生效的检测配置。
+
+        收到这行日志说明本群消息确实进入了检测链路；收不到说明消息在中途被
+        其它插件 `event.stop_event()` 消费（监听优先级不足），与本插件配置无关。
+        """
+        now = time.time()
+        gid = str(group_id)
+        if now - self._pipeline_log_at.get(gid, 0) < self._LOG_INTERVAL:
+            return
+        self._pipeline_log_at[gid] = now
+        logger.info(
+            f"[违规检测] 群 {gid} 检测链路生效："
+            f"违规检测={'开' if self._is_group_monitoring_enabled(gid) else '关'}，"
+            f"刷屏={'开' if self._spam_enabled(gid) else '关'}"
+            f"（{self._spam_threshold(gid)} 条/{self._spam_window(gid)} 秒），"
+            f"刷屏禁言={self._moderation_ban_duration(gid, 'spam')} 秒，"
+            f"管理员豁免={'开' if self._admin_bypass_enabled(gid) else '关'}"
+        )
+
+    def _log_skip(self, group_id: str, reason: str) -> None:
+        """按群+原因节流输出跳检原因，直接回答「为什么这个群没有任何反应」。"""
+        now = time.time()
+        key = (str(group_id), reason)
+        if now - self._skip_log_at.get(key, 0) < self._LOG_INTERVAL:
+            return
+        self._skip_log_at[key] = now
+        logger.info(f"[违规检测] 群 {group_id} 跳过检测：{reason}")
+
+    def _spam_enabled(self, group_id: str) -> bool:
+        """刷屏检测开关（容错字符串/数字写法）。"""
+        return self._text._config_flag(
+            self._store.get_group_setting(group_id, "spam_check_enabled", True))
+
+    def _spam_threshold(self, group_id: str) -> int:
+        """刷屏阈值（消息数），非法值回退默认 5。"""
+        try:
+            return int(self._store.get_group_setting(group_id, "spam_threshold", 5) or 5)
+        except (TypeError, ValueError):
+            return 5
+
+    def _spam_window(self, group_id: str) -> int:
+        """刷屏时间窗口（秒），非法值回退默认 10。"""
+        try:
+            return int(self._store.get_group_setting(group_id, "spam_time_window", 10) or 10)
+        except (TypeError, ValueError):
+            return 10
+
+    def _admin_bypass_enabled(self, group_id: str) -> bool:
+        """管理员豁免开关（容错字符串/数字写法）。"""
+        return self._text._config_flag(
+            self._store.get_group_setting(group_id, "admin_bypass", True))
 
     # ===================== 群违规检测开关 / 豁免 =====================
 
@@ -88,7 +151,7 @@ class ModerationService:
         return str(user_id) in [str(x) for x in whitelist]
 
     def _moderation_admin_bypass(self, group_id: str, raw: dict) -> bool:
-        if not self._store.get_group_setting(group_id, "admin_bypass", True):
+        if not self._admin_bypass_enabled(group_id):
             return False
         role = raw.get("sender", {}).get("role", "") if isinstance(raw, dict) else ""
         return role in {"admin", "owner"}
@@ -185,11 +248,14 @@ class ModerationService:
     async def _moderation_dispatch(self, event, raw, group_id: str, user_id: str) -> bool:
         """群消息违规检测总入口。"""
         if not self._is_group_monitoring_enabled(group_id):
+            self._log_skip(group_id, "本群未启用违规检测（enabled_groups 范围或按群开关关闭）")
             return False
         if self._is_user_whitelisted(group_id, user_id):
+            self._log_skip(group_id, f"用户 {user_id} 在违规检测白名单中")
             return False
         if self._moderation_admin_bypass(group_id, raw):
-            # #199：管理员/群主豁免为默认行为；记录 debug 便于排查"未撤回"工单
+            # #199：管理员/群主豁免为默认行为；记录日志便于排查"未撤回"工单
+            self._log_skip(group_id, f"用户 {user_id} 是群主/管理员，命中管理员豁免")
             logger.debug(f"[违规检测] 群 {group_id} 用户 {user_id} 命中管理员豁免，跳过检测")
             return False
         msg_text = self._mp._extract_text(raw) if isinstance(raw, dict) else ""

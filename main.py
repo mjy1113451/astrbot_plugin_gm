@@ -85,6 +85,17 @@ except ImportError:  # 兜底：插件目录本身在 sys.path 上时的绝对�
 #   上述名字在本模块内保持同名可用，所有既有调用点无需改动。
 
 
+# 群消息监听的注册优先级。AstrBot 的 StarRequestSubStage 按 priority 从大到小
+# 逐个执行 handler，任一 handler 调用 event.stop_event() 后，剩余 handler 全部
+# 跳过（astrbot/core/pipeline/process_stage/method/star_request.py）。
+# 刷屏/违规检测的前提是「看到本群的每一条消息」，因此必须排在所有响应类插件
+# （聊天、人际关系、签到等会在群里回话的插件）之前。此前用 10 只能压过部分
+# 插件，仍有群的文本消息被更高优先级的插件先消费，表现为「有的群文字刷屏
+# 完全没反应，日志里也没有任何输出」。取一个远高于常见取值（0/1/2/10/100）
+# 的哨兵值，确保本插件的检测链路先拿到原始消息。
+_GROUP_MESSAGE_PRIORITY = 1000
+
+
 def _runtime_prop(name):
     """构造转发到 RuntimeState 同名字段的 property。
 
@@ -101,7 +112,7 @@ def _runtime_prop(name):
     "group_admin",
     "mjy1113451",
     "QQ群群管插件 - 禁言/踢人/头衔/精华/撤回/群公告/关键词撤回/违规检测/排名",
-    "2.9.4",
+    "2.9.5",
     "https://github.com/mjy1113451/astrbot_plugin_gm"
 )
 class GroupAdminPlugin(Star):
@@ -320,6 +331,22 @@ class GroupAdminPlugin(Star):
             f"违规通知: {self.config.get('notify_on_violation', True)}\n"
             f"检测阈值: {self.config.get('threshold', 0.7)}"
         )
+        # 上面都是全局值；多群环境下真正决定「本群为什么不生效」的是按群覆盖，
+        # 这里把本群生效值一并输出，避免对着全局配置排查（PR：有的群刷屏无反应）。
+        raw = self._mp._get_raw_message(event)
+        gid = str(raw.get("group_id") or "") if isinstance(raw, dict) else ""
+        if gid:
+            text += (
+                f"\n\n【本群生效值（群 {gid}）】\n"
+                f"违规检测: {'启用' if self._moderation._is_group_monitoring_enabled(gid) else '关闭'}\n"
+                f"刷屏检测: {'开启' if self._moderation._spam_enabled(gid) else '关闭'}"
+                f"（{self._moderation._spam_threshold(gid)} 条/"
+                f"{self._moderation._spam_window(gid)} 秒）\n"
+                f"刷屏禁言时长: {self._moderation._moderation_ban_duration(gid, 'spam')} 秒\n"
+                f"排除纯媒体消息: {self._store.get_group_setting(gid, 'spam_exclude_pure_media', False)}\n"
+                f"管理员豁免: {'开启' if self._moderation._admin_bypass_enabled(gid) else '关闭'}\n"
+                f"本群白名单: {len(self._store.get_group_setting(gid, 'whitelist_users', []) or [])} 人"
+            )
         yield event.plain_result(text)
 
     @filter.command("设置图片禁言时长", "设置图片违规禁言时长（秒，按群生效）")
@@ -2652,10 +2679,12 @@ class GroupAdminPlugin(Star):
 
     # ===================== #254 口语化群管指令 =====================
 
-    # 群消息监听必须尽早拿到文本消息：其它插件（聊天/人际关系类）常在默认优先级
-    # 处理文本后 stop_event，导致本插件的刷屏/违规检测完全收不到消息（表情包/图片
-    # 消息不受影响，表现为“文字刷屏没反应、重复表情包却会撤回”）。
-    @filter.event_message_type(filter.EventMessageType.GROUP_MESSAGE, priority=10)
+    # 群消息监听必须尽量早拿到原始消息：其它插件（聊天/人际关系类）常在较低
+    # 优先级处理文本后 stop_event，导致本插件的刷屏/违规检测完全收不到消息
+    # （表情包/图片消息不受影响，表现为“文字刷屏没反应、重复表情包却会撤回”）。
+    # 详见 _GROUP_MESSAGE_PRIORITY 的说明。
+    @filter.event_message_type(
+        filter.EventMessageType.GROUP_MESSAGE, priority=_GROUP_MESSAGE_PRIORITY)
     async def on_group_message(self, event: AstrMessageEvent):
         """监听群消息：发言计数 + 违规检测。"""
         raw = self._mp._get_raw_message(event)
@@ -2668,6 +2697,11 @@ class GroupAdminPlugin(Star):
         # 跳过 bot 自身
         if str(raw.get("self_id", "")) == user_id:
             return
+
+        # 链路自检：每群定期输出一次本群生效的检测配置。收到这行日志说明
+        # 本群消息确实进入了检测链路，剩下的问题只可能是配置/权限；收不到
+        # 这行说明本群消息在中途被别的插件 stop_event 消费掉了。
+        self._moderation._log_group_pipeline(group_id)
 
         # #254：@bot + 口语化群管请求优先处理，命中即返回（避免重复计数/历史污染）
         if await self._colloquial._handle_colloquial_admin_request(event, raw, group_id, user_id):
