@@ -53,6 +53,12 @@ class ModerationService:
     # 角色缓存上限：超出后整体清空（多群长期运行不至于无限增长）。
     _ROLE_CACHE_MAX = 4096
 
+    # 违规提示节流：同一群同一用户两次群内提示的最小间隔（秒）。
+    # 可按群用 violation_notify_cooldown 覆盖；<=0 表示每次都提示。
+    _NOTIFY_COOLDOWN_DEFAULT = 60
+    # 节流记录上限：超出后按冷却窗口清理过期项。
+    _NOTIFY_CACHE_MAX = 4096
+
     def __init__(
         self,
         *,
@@ -83,6 +89,8 @@ class ModerationService:
         self._role_cache: dict = {}
         # 角色不一致 / 无法校验的日志节流
         self._role_log_at: dict = {}
+        # 违规提示节流：{(group_id, user_id): 上次发送提示的时间戳}
+        self._notify_at: dict = {}
 
     # ===================== 链路自检日志（排障用） =====================
 
@@ -310,20 +318,59 @@ class ModerationService:
             )
         # 3. 计数
         self._stats._record_violation(group_id, user_id, kind)
-        # 4. 通知
+        # 4. 通知：同一群同一用户在冷却期内只发一条，避免连发刷屏时 bot
+        #    自己的「检测到…行为，已撤回并禁言 N 秒」提示反过来刷屏
         if self._store.get_group_setting(group_id, "notify_on_violation", True):
-            label_map = {
-                "image": "违规图片", "spam": "刷屏", "profanity": "骂人",
-                "ad": "广告", "link": "链接", "group_promotion": "群号推广",
-                "banned_image": "违禁图片", "unsafe_site": "不安全网站",
-            }
-            label = label_map.get(kind, "违规")
-            note = f"检测到{label}行为"
-            if reason:
-                note += f"（{reason}）"
-            note += f"，已撤回并禁言 {duration} 秒。"
-            await self._api._send(event, self._mp._build_text(note))
+            if not self._claim_violation_notice(group_id, user_id):
+                logger.debug(
+                    f"[违规检测] 群 {group_id} 用户 {user_id} 违规提示冷却中，"
+                    f"本次处置照常执行，不再重复发群内提示"
+                )
+            else:
+                label_map = {
+                    "image": "违规图片", "spam": "刷屏", "profanity": "骂人",
+                    "ad": "广告", "link": "链接", "group_promotion": "群号推广",
+                    "banned_image": "违禁图片", "unsafe_site": "不安全网站",
+                }
+                label = label_map.get(kind, "违规")
+                note = f"检测到{label}行为"
+                if reason:
+                    note += f"（{reason}）"
+                note += f"，已撤回并禁言 {duration} 秒。"
+                await self._api._send(event, self._mp._build_text(note))
         return ok_any
+
+    def _violation_notify_cooldown(self, group_id: str) -> int:
+        """本群违规提示冷却秒数；非法值回退默认，负数按 0（不节流）处理。"""
+        raw = self._store.get_group_setting(
+            group_id, "violation_notify_cooldown", self._NOTIFY_COOLDOWN_DEFAULT)
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = self._NOTIFY_COOLDOWN_DEFAULT
+        return max(0, value)
+
+    def _claim_violation_notice(self, group_id: str, user_id: str) -> bool:
+        """判断本次是否可以发违规提示；可以则记下发送时间并返回 True。
+
+        冷却按「群 + 用户」计：同一个人的连续违规（撤回/禁言失败、协议端
+        积压消息、短时间内多种违规）只提示一次；不同用户互不影响。
+        """
+        cooldown = self._violation_notify_cooldown(group_id)
+        if cooldown <= 0:
+            return True
+        now = time.time()
+        key = (str(group_id), str(user_id))
+        last = self._notify_at.get(key)
+        if last is not None and now - last < cooldown:
+            return False
+        if len(self._notify_at) >= self._NOTIFY_CACHE_MAX:
+            cutoff = now - cooldown
+            self._notify_at = {k: t for k, t in self._notify_at.items() if t > cutoff}
+            if len(self._notify_at) >= self._NOTIFY_CACHE_MAX:
+                self._notify_at.clear()
+        self._notify_at[key] = now
+        return True
 
     async def _moderation_dispatch(self, event, raw, group_id: str, user_id: str) -> bool:
         """群消息违规检测总入口。"""

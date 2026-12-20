@@ -1935,6 +1935,38 @@
             }
         }
     },
+    "violation_notify_cooldown": {
+        "description": "违规提示冷却时间（秒）",
+        "type": "int",
+        "hint": "同一群同一用户在该时间内多次违规，只发一条「检测到…行为，已撤回并禁言 N 秒」群内提示（撤回/禁言照常执行）；0 表示每次都提示。",
+        "default": 60
+    },
+    "violation_notify_cooldown_group_overrides": {
+        "description": "违规提示冷却时间 · 按群覆盖",
+        "type": "template_list",
+        "hint": "添加条目后填写群号和覆盖值；删除该群条目后继承全局默认。群内指令优先。",
+        "default": [],
+        "templates": {
+            "group": {
+                "name": "单群覆盖",
+                "display_item": "group_id",
+                "items": {
+                    "group_id": {
+                        "description": "群号",
+                        "type": "string",
+                        "hint": "要应用本组覆盖配置的群号（必填，只填数字）",
+                        "default": ""
+                    },
+                    "value": {
+                        "description": "覆盖值",
+                        "type": "int",
+                        "hint": "冷却秒数，0 表示每次都提示。",
+                        "default": 60
+                    }
+                }
+            }
+        }
+    },
     "max_message_history": {
         "description": "撤回消息历史记录条数（每群内存缓存）",
         "type": "int",
@@ -2589,6 +2621,12 @@
                         "type": "bool",
                         "hint": "群内指令：/开关违规通知 on|off。",
                         "default": true
+                    },
+                    "violation_notify_cooldown": {
+                        "description": "违规提示冷却时间（秒）",
+                        "type": "int",
+                        "hint": "同一用户冷却期内多次违规只提示一次，0 表示每次都提示。",
+                        "default": 60
                     },
                     "kick_recall_enabled": {
                         "description": "踢人时自动撤回该成员最近消息（#145）",

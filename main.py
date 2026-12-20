@@ -114,7 +114,7 @@ def _runtime_prop(name):
     "group_admin",
     "mjy1113451",
     "QQ群群管插件 - 禁言/踢人/头衔/精华/撤回/群公告/关键词撤回/违规检测/排名",
-    "2.9.6",
+    "2.9.7",
     "https://github.com/mjy1113451/astrbot_plugin_gm"
 )
 class GroupAdminPlugin(Star):
@@ -331,6 +331,7 @@ class GroupAdminPlugin(Star):
             f"白名单用户: {len(whitelist_users)} 人\n"
             f"管理员豁免: {self.config.get('admin_bypass', True)}\n"
             f"违规通知: {self.config.get('notify_on_violation', True)}\n"
+            f"违规提示冷却: {self.config.get('violation_notify_cooldown', 60)} 秒（同一用户冷却期内只提示一次，0=每次都提示）\n"
             f"检测阈值: {self.config.get('threshold', 0.7)}"
         )
         # 上面都是全局值；多群环境下真正决定「本群为什么不生效」的是按群覆盖，
@@ -347,6 +348,8 @@ class GroupAdminPlugin(Star):
                 f"刷屏禁言时长: {self._moderation._moderation_ban_duration(gid, 'spam')} 秒\n"
                 f"排除纯媒体消息: {self._store.get_group_setting(gid, 'spam_exclude_pure_media', False)}\n"
                 f"管理员豁免: {'开启' if self._moderation._admin_bypass_enabled(gid) else '关闭'}\n"
+                f"违规提示冷却: {self._moderation._violation_notify_cooldown(gid)} 秒"
+                f"（同一用户冷却期内多次违规只提示一次）\n"
                 f"本群白名单: {len(self._store.get_group_setting(gid, 'whitelist_users', []) or [])} 人"
             )
         yield event.plain_result(text)
